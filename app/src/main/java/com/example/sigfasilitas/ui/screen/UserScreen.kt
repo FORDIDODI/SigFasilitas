@@ -9,6 +9,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,13 +21,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import coil.compose.AsyncImage
+import com.airbnb.lottie.compose.*
 import com.example.sigfasilitas.BuildConfig
 import com.example.sigfasilitas.data.model.Fasilitas
 import com.example.sigfasilitas.data.model.User
@@ -36,23 +40,23 @@ import java.net.URLEncoder
 import kotlin.math.*
 
 // ─────────────────────────────────────────────
-// MODERN COLOR PALETTE (sama dengan MainActivity)
+// MODERN COLOR PALETTE (Light Theme - Web Style)
 // ─────────────────────────────────────────────
-private val BgDarkest    = Color(0xFF050B14)
-private val BgSurface    = Color(0xFF0E1625)
-private val GlassWhite   = Color(0x1AFFFFFF)   // transparan 10%
-private val GlassStrong  = Color(0x2DFFFFFF)   // 18%
-private val GlassBorder  = Color(0x33FFFFFF)   // 20%
-private val CyanGlow     = Color(0xFF00E5FF)
-private val GreenNeon    = Color(0xFF39FF6E)
-private val OrangeFire   = Color(0xFFFF6B35)
-private val RedAccent    = Color(0xFFFF4444)
-private val TextPrimary  = Color(0xFFF0F3FA)
-private val TextSecondary= Color(0xFF9AA9C1)
-private val TextMuted    = Color(0xFF5C6F8C)
+private val BgDarkest    = Color(0xFFFEFCF5)
+private val BgSurface    = Color(0xFFFFFFFF)
+private val GlassWhite   = Color(0xCCFFFFFF)
+private val GlassStrong  = Color(0xFFF0F2F5)
+private val GlassBorder  = Color(0xFFE2E4E8)
+private val CyanGlow     = Color(0xFF2B7A4B)
+private val GreenNeon    = Color(0xFF2E7D32)
+private val OrangeFire   = Color(0xFFD68C3C)
+private val RedAccent    = Color(0xFFC44536)
+private val TextPrimary  = Color(0xFF1E2A2F)
+private val TextSecondary= Color(0xFF5B6E6B)
+private val TextMuted    = Color(0xFF8B9E9B)
 
 // ─────────────────────────────────────────────
-// Hitung jarak (Haversine formula) → km
+// Utility Functions
 // ─────────────────────────────────────────────
 fun hitungJarak(
     lat1: Double, lng1: Double,
@@ -74,7 +78,7 @@ fun formatJarak(km: Double): String = when {
 }
 
 // ─────────────────────────────────────────────
-// USER SCREEN (Modern, konsisten dengan MainActivity)
+// USER SCREEN
 // ─────────────────────────────────────────────
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,36 +92,46 @@ fun UserScreen(
     val locationState by viewModel.locationState.collectAsState()
 
     var navigateUrl by remember { mutableStateOf<String?>(null) }
+    var selectedFasilitas by remember { mutableStateOf<Fasilitas?>(null) }
+    var showRatingDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) { viewModel.loadFasilitas() }
+    LaunchedEffect(Unit) { 
+        viewModel.loadFasilitas() 
+        viewModel.loadKecamatan()
+    }
 
     if (navigateUrl != null) {
         BackHandler { navigateUrl = null }
-        NavigasiWebView(
-            url     = navigateUrl!!,
-            onClose = { navigateUrl = null },
-        )
+        NavigasiWebView(url = navigateUrl!!, onClose = { navigateUrl = null })
         return
     }
 
     val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(uiState.errorMessage) {
-        uiState.errorMessage?.let {
-            snackbar.showSnackbar(it)
-            viewModel.clearMessages()
-        }
+    LaunchedEffect(uiState.errorMessage, uiState.successMessage) {
+        uiState.errorMessage?.let { snackbar.showSnackbar(it); viewModel.clearMessages() }
+        uiState.successMessage?.let { snackbar.showSnackbar(it); viewModel.clearMessages() }
     }
 
-    val sorted by remember(uiState.fasilitasList, locationState.latitude, locationState.longitude) {
+    val filteredList by remember(uiState.fasilitasList, uiState.searchQuery, uiState.selectedKecamatanFilter, uiState.selectedRadiusFilter, locationState.latitude, locationState.longitude) {
         derivedStateOf {
+            val query = uiState.searchQuery.lowercase()
+            val kecFilter = uiState.selectedKecamatanFilter
+            val radFilter = uiState.selectedRadiusFilter
             val lat = locationState.latitude
             val lng = locationState.longitude
+
+            var filtered = uiState.fasilitasList.filter {
+                it.nama.lowercase().contains(query) &&
+                (kecFilter == null || it.kecamatanId == kecFilter)
+            }
+
             if (lat != null && lng != null) {
-                uiState.fasilitasList.sortedBy {
-                    hitungJarak(lat, lng, it.latitude, it.longitude)
+                if (radFilter != null) {
+                    filtered = filtered.filter { hitungJarak(lat, lng, it.latitude, it.longitude) <= radFilter }
                 }
+                filtered.sortedBy { hitungJarak(lat, lng, it.latitude, it.longitude) }
             } else {
-                uiState.fasilitasList
+                filtered
             }
         }
     }
@@ -126,520 +140,431 @@ fun UserScreen(
         snackbarHost   = { SnackbarHost(snackbar) },
         containerColor = BgDarkest,
     ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .background(BgDarkest)
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding).background(BgDarkest)
         ) {
-            LazyColumn(
-                modifier        = Modifier.fillMaxSize(),
-                contentPadding  = PaddingValues(bottom = 32.dp),
-            ) {
-                // Header
-                item {
-                    UserHeaderModern(user = user, onLogout = onLogout)
-                }
+            UserTopHeader(user, onLogout)
+            GpsBannerModern(locationState, onRequestGps)
 
-                // GPS Banner
-                item {
-                    GpsBannerModern(
-                        locationState = locationState,
-                        onRequestGps  = onRequestGps,
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                OutlinedTextField(
+                    value = uiState.searchQuery,
+                    onValueChange = { viewModel.onSearchQueryChanged(it) },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Cari fasilitas...", color = TextMuted) },
+                    leadingIcon = { Icon(Icons.Default.Search, null, tint = CyanGlow) },
+                    shape = RoundedCornerShape(16.dp),
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CyanGlow,
+                        unfocusedBorderColor = GlassBorder,
+                        focusedContainerColor = BgSurface,
+                        unfocusedContainerColor = BgSurface,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary
                     )
+                )
+                
+                Spacer(Modifier.height(8.dp))
+                
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        FilterChip(
+                            selected = uiState.selectedKecamatanFilter == null,
+                            onClick = { viewModel.onKecamatanFilterChanged(null) },
+                            label = { Text("Semua") },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = CyanGlow.copy(0.1f), selectedLabelColor = CyanGlow),
+                            border = FilterChipDefaults.filterChipBorder(enabled = true, selected = uiState.selectedKecamatanFilter == null, borderColor = GlassBorder)
+                        )
+                    }
+                    items(uiState.kecamatanList) { kec ->
+                        FilterChip(
+                            selected = uiState.selectedKecamatanFilter == kec.id,
+                            onClick = { viewModel.onKecamatanFilterChanged(kec.id) },
+                            label = { Text(kec.nama) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = CyanGlow.copy(0.1f), selectedLabelColor = CyanGlow),
+                            border = FilterChipDefaults.filterChipBorder(enabled = true, selected = uiState.selectedKecamatanFilter == kec.id, borderColor = GlassBorder)
+                        )
+                    }
                 }
 
-                // Judul daftar
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "Fasilitas Terdekat",
-                            fontSize   = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color      = TextPrimary,
-                            modifier   = Modifier.weight(1f),
-                        )
-                        if (uiState.fasilitasList.isNotEmpty()) {
-                            Surface(
-                                shape = RoundedCornerShape(100.dp),
-                                color = GlassWhite,
-                                border = BorderStroke(1.dp, GlassBorder),
-                            ) {
-                                Text(
-                                    "${uiState.fasilitasList.size} lokasi",
-                                    fontSize = 11.sp,
-                                    color    = TextSecondary,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                Spacer(Modifier.height(4.dp))
+                
+                // RADIUS FILTER (Hanya muncul jika GPS aktif)
+                if (locationState.latitude != null) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            FilterChip(
+                                selected = uiState.selectedRadiusFilter == null,
+                                onClick = { viewModel.onRadiusFilterChanged(null) },
+                                label = { Text("Semua Jarak", fontSize = 11.sp) },
+                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = OrangeFire.copy(0.1f), selectedLabelColor = OrangeFire),
+                                border = FilterChipDefaults.filterChipBorder(enabled = true, selected = uiState.selectedRadiusFilter == null, borderColor = OrangeFire.copy(0.3f))
+                            )
+                        }
+                        listOf(1.0f, 2.0f, 5.0f, 10.0f).forEach { radius ->
+                            item {
+                                FilterChip(
+                                    selected = uiState.selectedRadiusFilter == radius,
+                                    onClick = { viewModel.onRadiusFilterChanged(radius) },
+                                    label = { Text("${radius.toInt()} km", fontSize = 11.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = OrangeFire.copy(0.1f), selectedLabelColor = OrangeFire),
+                                    border = FilterChipDefaults.filterChipBorder(enabled = true, selected = uiState.selectedRadiusFilter == radius, borderColor = OrangeFire.copy(0.3f))
                                 )
                             }
                         }
                     }
                 }
+            }
 
-                if (uiState.isLoading) {
-                    item {
-                        Box(
-                            modifier            = Modifier.fillMaxWidth().padding(40.dp),
-                            contentAlignment    = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(color = CyanGlow)
-                        }
-                    }
+            if (uiState.isLoading && uiState.fasilitasList.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = CyanGlow)
                 }
-
-                if (!uiState.isLoading && uiState.fasilitasList.isEmpty()) {
-                    item {
-                        Box(
-                            modifier            = Modifier.fillMaxWidth().padding(40.dp),
-                            contentAlignment    = Alignment.Center,
-                        ) {
-                            Text("Belum ada data fasilitas.", color = TextSecondary)
-                        }
-                    }
-                }
-
-                items(sorted, key = { it.id }) { fasilitas ->
-                    FasilitasUserCardModern(
-                        fasilitas     = fasilitas,
-                        locationState = locationState,
-                        onClick       = {
-                            val loc = locationState
-                            if (loc.latitude == null || loc.longitude == null) return@FasilitasUserCardModern
-                            val base = BuildConfig.BASE_URL
-                            val nama = URLEncoder.encode(fasilitas.nama, "UTF-8")
-                            navigateUrl = "${base}navigate?" +
-                                    "fromLat=${loc.latitude}&fromLng=${loc.longitude}" +
-                                    "&toLat=${fasilitas.latitude}&toLng=${fasilitas.longitude}" +
-                                    "&toNama=$nama"
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-// ─────────────────────────────────────────────
-// HEADER MODERN (tanpa emoji)
-// ─────────────────────────────────────────────
-@Composable
-fun UserHeaderModern(user: User, onLogout: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = BgSurface.copy(alpha = 0.9f),
-        shadowElevation = 4.dp,
-        shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .background(CyanGlow.copy(0.2f), CircleShape)
-                    .border(1.dp, CyanGlow.copy(0.5f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.Map, contentDescription = "Logo", tint = CyanGlow, modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "ELERA User",
-                    fontSize   = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color      = TextPrimary,
-                )
-                Text(
-                    user.namaLengkap ?: user.username,
-                    fontSize = 12.sp,
-                    color    = TextSecondary,
-                )
-            }
-            IconButton(onClick = onLogout) {
-                Icon(
-                    Icons.Default.ExitToApp,
-                    contentDescription = "Logout",
-                    tint               = TextSecondary,
-                )
-            }
-        }
-    }
-}
-
-// ─────────────────────────────────────────────
-// GPS BANNER MODERN (konsisten gaya glass)
-// ─────────────────────────────────────────────
-@Composable
-fun GpsBannerModern(
-    locationState : LocationUiState,
-    onRequestGps  : () -> Unit,
-) {
-    val hasGps   = locationState.latitude != null
-    val isLoading = locationState.isLoadingGps
-
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val scale by infiniteTransition.animateFloat(
-        initialValue  = 1f,
-        targetValue   = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800, easing = EaseInOut),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "scale",
-    )
-
-    AnimatedContent(
-        targetState  = hasGps,
-        transitionSpec = { fadeIn(tween(400)) togetherWith fadeOut(tween(400)) },
-        label        = "gps_banner",
-    ) { gpsOn ->
-        if (gpsOn) {
-            // GPS AKTIF
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(GlassStrong)
-                    .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .background(GreenNeon.copy(0.2f), CircleShape)
-                        .border(1.dp, GreenNeon.copy(0.5f), CircleShape),
-                    contentAlignment = Alignment.Center,
+            } else {
+                LazyColumn(
+                    modifier        = Modifier.fillMaxSize(),
+                    contentPadding  = PaddingValues(bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        Icons.Default.GpsFixed,
-                        contentDescription = null,
-                        tint               = GreenNeon,
-                        modifier           = Modifier.size(20.dp),
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .background(GreenNeon, CircleShape)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "GPS Aktif",
-                            fontSize   = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color      = GreenNeon,
-                        )
-                    }
-                    Text(
-                        "Lat: ${String.format("%.5f", locationState.latitude)}",
-                        fontSize = 11.sp,
-                        color    = TextSecondary,
-                    )
-                    Text(
-                        "Lng: ${String.format("%.5f", locationState.longitude)}",
-                        fontSize = 11.sp,
-                        color    = TextSecondary,
-                    )
-                }
-                OutlinedButton(
-                    onClick  = onRequestGps,
-                    colors   = ButtonDefaults.outlinedButtonColors(
-                        contentColor = GreenNeon,
-                    ),
-                    border   = BorderStroke(1.dp, GreenNeon.copy(0.6f)),
-                    shape    = RoundedCornerShape(12.dp),
-                    modifier = Modifier.height(36.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                ) {
-                    Icon(Icons.Default.Refresh, null, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Perbarui", fontSize = 11.sp)
-                }
-            }
-        } else {
-            // GPS BELUM AKTIF
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(GlassWhite)
-                    .border(1.dp, GlassBorder, RoundedCornerShape(20.dp))
-                    .padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(color = CyanGlow, modifier = Modifier.size(40.dp))
-                    Spacer(Modifier.height(12.dp))
-                    Text("Mengambil lokasi GPS...", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = CyanGlow)
-                    Text("Mohon tunggu sebentar", fontSize = 11.sp, color = TextSecondary)
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .scale(scale)
-                            .background(OrangeFire.copy(0.15f), CircleShape)
-                            .border(2.dp, OrangeFire.copy(0.6f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Default.GpsOff, null, tint = OrangeFire, modifier = Modifier.size(28.dp))
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Text("GPS Belum Aktif", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Aktifkan GPS untuk melihat jarak ke fasilitas dan menggunakan fitur navigasi rute",
-                        fontSize = 12.sp,
-                        color = TextSecondary,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        lineHeight = 18.sp,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Button(
-                        onClick = onRequestGps,
-                        colors = ButtonDefaults.buttonColors(containerColor = OrangeFire),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                    ) {
-                        Icon(Icons.Default.MyLocation, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Aktifkan GPS", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
-                    }
-                    if (locationState.errorMessage != null) {
-                        Spacer(Modifier.height(8.dp))
-                        Text("⚠️ ${locationState.errorMessage}", fontSize = 11.sp, color = RedAccent)
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ─────────────────────────────────────────────
-// KARTU FASILITAS USER MODERN
-// ─────────────────────────────────────────────
-@Composable
-fun FasilitasUserCardModern(
-    fasilitas     : Fasilitas,
-    locationState : LocationUiState,
-    onClick       : () -> Unit,
-) {
-    val (accentColor, emoji, jenisLabel) = when (fasilitas.jenis) {
-        "puskesmas" -> Triple(CyanGlow,   "🏥", "Puskesmas")
-        "damkar"    -> Triple(OrangeFire, "🚒", "Pemadam Kebakaran")
-        "taman"     -> Triple(GreenNeon,  "🌳", "Taman Kota")
-        else        -> Triple(TextSecondary, "📍", fasilitas.jenis)
-    }
-
-    val hasGps = locationState.latitude != null
-    val jarak: Double? = if (hasGps) {
-        hitungJarak(
-            locationState.latitude!!,
-            locationState.longitude!!,
-            fasilitas.latitude,
-            fasilitas.longitude,
-        )
-    } else null
-
-    Card(
-        onClick   = onClick,
-        enabled   = hasGps,
-        modifier  = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 5.dp),
-        shape     = RoundedCornerShape(18.dp),
-        colors    = CardDefaults.cardColors(containerColor = Color.Transparent),
-        border    = BorderStroke(1.dp, if (hasGps) GlassBorder else GlassBorder.copy(0.5f)),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(if (hasGps) GlassWhite else GlassWhite.copy(0.5f), RoundedCornerShape(18.dp))
-                .padding(14.dp)
-        ) {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(accentColor.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
-                            .border(1.dp, accentColor.copy(alpha = 0.3f), RoundedCornerShape(12.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(emoji, fontSize = 22.sp)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            fasilitas.nama,
-                            fontSize   = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color      = if (hasGps) TextPrimary else TextPrimary.copy(0.5f),
-                            maxLines   = 1,
-                            overflow   = TextOverflow.Ellipsis,
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(100.dp),
-                            color = accentColor.copy(alpha = 0.12f),
-                        ) {
-                            Text(
-                                jenisLabel,
-                                fontSize   = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color      = accentColor,
-                                modifier   = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                        }
-                        if (!fasilitas.alamat.isNullOrBlank()) {
-                            Text(
-                                fasilitas.alamat,
-                                fontSize = 11.sp,
-                                color    = TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(top = 2.dp),
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    if (jarak != null) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = accentColor.copy(alpha = 0.15f),
+                    if (filteredList.isEmpty()) {
+                        item {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(top = 80.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text(
-                                    formatJarak(jarak),
-                                    fontSize   = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color      = accentColor,
-                                    modifier   = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                )
-                            }
-                            Text("dari sini", fontSize = 9.sp, color = TextMuted, modifier = Modifier.padding(top = 2.dp))
-                        }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                HorizontalDivider(color = GlassBorder)
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "${String.format("%.5f", fasilitas.latitude)}, ${String.format("%.5f", fasilitas.longitude)}",
-                        fontSize = 10.sp,
-                        color    = TextMuted,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (hasGps) {
-                        Surface(
-                            shape    = RoundedCornerShape(10.dp),
-                            color    = accentColor.copy(alpha = 0.15f),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { onClick() }
-                                .border(1.dp, accentColor.copy(0.3f), RoundedCornerShape(10.dp)),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(Icons.Default.Navigation, null, tint = accentColor, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text("Lihat Rute", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = accentColor)
+                                Icon(Icons.Default.LocationOff, null, tint = TextMuted, modifier = Modifier.size(64.dp))
+                                Spacer(Modifier.height(16.dp))
+                                Text("Tidak ada fasilitas ditemukan", color = TextSecondary, fontWeight = FontWeight.Medium)
+                                Text("Coba ubah filter atau pencarian Anda", color = TextMuted, fontSize = 12.sp)
                             }
                         }
                     } else {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = GlassWhite,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(Icons.Default.GpsOff, null, tint = TextMuted, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text("Aktifkan GPS", fontSize = 12.sp, color = TextMuted)
-                            }
+                        items(filteredList, key = { it.id }) { fas ->
+                            FasilitasUserCardModern(
+                                fasilitas     = fas,
+                                locationState = locationState,
+                                onClick       = { selectedFasilitas = fas }
+                            )
                         }
                     }
                 }
             }
         }
     }
+
+    if (selectedFasilitas != null) {
+        val sheetState = rememberModalBottomSheetState()
+        ModalBottomSheet(
+            onDismissRequest = { selectedFasilitas = null },
+            sheetState = sheetState,
+            containerColor = BgSurface,
+            dragHandle = { BottomSheetDefaults.DragHandle(color = GlassBorder) }
+        ) {
+            FasilitasDetailSheet(
+                fasilitas = selectedFasilitas!!,
+                viewModel = viewModel,
+                locationState = locationState,
+                onNavigate = {
+                    val loc = locationState
+                    if (loc.latitude != null && loc.longitude != null) {
+                        val base = BuildConfig.BASE_URL
+                        val nama = URLEncoder.encode(selectedFasilitas!!.nama, "UTF-8")
+                        navigateUrl = "${base}navigate?" +
+                                "fromLat=${loc.latitude}&fromLng=${loc.longitude}" +
+                                "&toLat=${selectedFasilitas!!.latitude}&toLng=${selectedFasilitas!!.longitude}" +
+                                "&toNama=$nama"
+                    }
+                },
+                onAddReview = { showRatingDialog = true }
+            )
+        }
+    }
+
+    if (showRatingDialog && selectedFasilitas != null) {
+        RatingDialog(
+            onDismiss = { showRatingDialog = false },
+            onSubmit = { rating, ulasan ->
+                viewModel.submitRating(selectedFasilitas!!.id, user.namaLengkap ?: user.username, rating, ulasan) {
+                    showRatingDialog = false
+                    viewModel.loadFasilitas()
+                }
+            }
+        )
+    }
 }
 
-// ─────────────────────────────────────────────
-// WEBVIEW NAVIGASI (tetap sama, background konsisten)
-// ─────────────────────────────────────────────
+@Composable
+fun UserTopHeader(user: User?, onLogout: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Surface(shape = CircleShape, color = CyanGlow.copy(0.1f), modifier = Modifier.size(50.dp)) {
+            Icon(Icons.Default.Map, null, tint = CyanGlow, modifier = Modifier.padding(12.dp))
+        }
+        
+        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Medan GIS Hybrid", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = TextPrimary, textAlign = TextAlign.Center)
+            Text("Halo, ${user?.namaLengkap ?: user?.username ?: "Pengguna"}", fontSize = 12.sp, color = TextSecondary, textAlign = TextAlign.Center)
+        }
+        
+        IconButton(onClick = onLogout) {
+            Icon(Icons.Default.ExitToApp, null, tint = TextSecondary)
+        }
+    }
+}
+
+@Composable
+fun FasilitasDetailSheet(
+    fasilitas: Fasilitas,
+    viewModel: MainViewModel,
+    locationState: LocationUiState,
+    onNavigate: () -> Unit,
+    onAddReview: () -> Unit
+) {
+    var ratings by remember { mutableStateOf<List<com.example.sigfasilitas.data.model.Rating>>(emptyList()) }
+    var isLoadingRatings by remember { mutableStateOf(true) }
+
+    LaunchedEffect(fasilitas.id) {
+        viewModel.getRatings(fasilitas.id) { res ->
+            if (res != null) ratings = res.data
+            isLoadingRatings = false
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(80.dp).clip(RoundedCornerShape(16.dp)).background(GlassStrong)) {
+                if (!fasilitas.fotoUrl.isNullOrBlank()) {
+                    AsyncImage(model = fasilitas.fotoUrl, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                } else {
+                    val emoji = when(fasilitas.jenis.lowercase()) { "puskesmas" -> "🏥"; "damkar" -> "🚒"; "taman" -> "🌳"; else -> "📍" }
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(emoji, fontSize = 32.sp) }
+                }
+            }
+            Spacer(Modifier.width(16.dp))
+            Column {
+                Text(fasilitas.nama, style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.Bold)
+                Text(fasilitas.jenis.replaceFirstChar { it.uppercase() }, color = CyanGlow, fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Star, null, tint = Color(0xFFFFD700), modifier = Modifier.size(16.dp))
+                    Text(" ${if(fasilitas.avgRating != null) String.format("%.1f", fasilitas.avgRating) else "0.0"} (${fasilitas.totalUlasan} ulasan)", color = TextSecondary, fontSize = 12.sp)
+                }
+            }
+        }
+
+        HorizontalDivider(color = GlassBorder.copy(0.5f))
+        Text(fasilitas.alamat ?: "Alamat tidak tersedia", color = TextSecondary, fontSize = 14.sp)
+
+        Button(
+            onClick = onNavigate,
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = CyanGlow),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(Icons.Default.Directions, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Mulai Navigasi Rute")
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Ulasan Pengguna", fontWeight = FontWeight.Bold, color = TextPrimary)
+            TextButton(onClick = onAddReview) {
+                Text("+ Beri Ulasan", color = CyanGlow)
+            }
+        }
+
+        if (isLoadingRatings) {
+            CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally), color = CyanGlow)
+        } else if (ratings.isEmpty()) {
+            Text("Belum ada ulasan untuk tempat ini.", color = TextMuted, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+        } else {
+            ratings.forEach { rating ->
+                Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(rating.namaPengguna, fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
+                        Spacer(Modifier.width(8.dp))
+                        repeat(rating.rating) { Icon(Icons.Default.Star, null, tint = Color(0xFFFFD700), modifier = Modifier.size(10.dp)) }
+                    }
+                    Text(rating.ulasan ?: "", color = TextSecondary, fontSize = 12.sp)
+                    Text(rating.createdAt, color = TextMuted, fontSize = 10.sp)
+                    Spacer(Modifier.height(8.dp))
+                    HorizontalDivider(color = GlassBorder.copy(0.2f))
+                }
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+fun RatingDialog(onDismiss: () -> Unit, onSubmit: (Int, String) -> Unit) {
+    var rating by remember { mutableIntStateOf(5) }
+    var ulasan by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = BgSurface,
+        title = { Text("Beri Ulasan", color = TextPrimary) },
+        text = {
+            Column {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    repeat(5) { index ->
+                        IconButton(onClick = { rating = index + 1 }) {
+                            Icon(
+                                imageVector = if (index < rating) Icons.Default.Star else Icons.Default.StarBorder,
+                                contentDescription = null,
+                                tint = if (index < rating) Color(0xFFFFD700) else TextMuted
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = ulasan,
+                    onValueChange = { ulasan = it },
+                    placeholder = { Text("Tulis pendapatmu...") },
+                    modifier = Modifier.fillMaxWidth().height(100.dp),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CyanGlow, unfocusedTextColor = TextPrimary, focusedTextColor = TextPrimary)
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onSubmit(rating, ulasan) }, colors = ButtonDefaults.buttonColors(containerColor = CyanGlow)) {
+                Text("Kirim")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Batal", color = TextSecondary) }
+        }
+    )
+}
+
+@Composable
+fun GpsBannerModern(locationState: LocationUiState, onRequestGps: () -> Unit) {
+    val hasGps = locationState.latitude != null
+    val isLoading = locationState.isLoadingGps
+    
+    if (!hasGps) {
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            colors = CardDefaults.cardColors(containerColor = OrangeFire.copy(0.1f)),
+            border = BorderStroke(1.dp, OrangeFire.copy(0.3f)),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(24.dp), 
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                val composition by rememberLottieComposition(LottieCompositionSpec.Url("https://assets10.lottiefiles.com/packages/lf20_m6cuL6.json"))
+                LottieAnimation(
+                    composition = composition,
+                    iterations = LottieConstants.IterateForever,
+                    modifier = Modifier.size(100.dp)
+                )
+                Spacer(Modifier.height(8.dp))
+                Text("GPS Belum Aktif", fontWeight = FontWeight.ExtraBold, color = OrangeFire, fontSize = 18.sp, textAlign = TextAlign.Center)
+                Text("Aktifkan GPS untuk melihat jarak dan rute ke fasilitas terdekat", fontSize = 13.sp, textAlign = TextAlign.Center, color = TextSecondary)
+                Spacer(Modifier.height(16.dp))
+                Button(
+                    onClick = onRequestGps, 
+                    colors = ButtonDefaults.buttonColors(containerColor = OrangeFire),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    if (isLoading) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                    else Text("Aktifkan Sekarang", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                .clip(RoundedCornerShape(14.dp)).background(GreenNeon.copy(0.08f)).border(1.dp, GreenNeon.copy(0.3f), RoundedCornerShape(14.dp))
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(Icons.Default.GpsFixed, null, tint = GreenNeon, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("GPS Aktif", color = GreenNeon, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("${String.format("%.5f", locationState.latitude)}, ${String.format("%.5f", locationState.longitude)}", color = TextSecondary, fontSize = 10.sp)
+            }
+        }
+    }
+}
+
+@Composable
+fun FasilitasUserCardModern(fasilitas: Fasilitas, locationState: LocationUiState, onClick: () -> Unit) {
+    val accentColor = when (fasilitas.jenis.lowercase()) {
+        "puskesmas" -> CyanGlow
+        "damkar" -> OrangeFire
+        "taman" -> GreenNeon
+        else -> CyanGlow
+    }
+    
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = BgSurface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(54.dp).clip(RoundedCornerShape(12.dp)).background(accentColor.copy(0.1f))) {
+                if (!fasilitas.fotoUrl.isNullOrBlank()) {
+                    AsyncImage(model = fasilitas.fotoUrl, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                } else {
+                    val emoji = when(fasilitas.jenis.lowercase()) { "puskesmas" -> "🏥"; "damkar" -> "🚒"; "taman" -> "🌳"; else -> "📍" }
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(emoji, fontSize = 24.sp) }
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(fasilitas.nama, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(fasilitas.jenis.replaceFirstChar { it.uppercase() }, fontSize = 11.sp, color = accentColor)
+                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.Default.Star, null, tint = Color(0xFFFFD700), modifier = Modifier.size(12.dp))
+                    Text(" ${if(fasilitas.avgRating != null) String.format("%.1f", fasilitas.avgRating) else "0.0"}", fontSize = 11.sp, color = TextSecondary)
+                }
+                if (locationState.latitude != null && locationState.longitude != null) {
+                    val d = hitungJarak(locationState.latitude!!, locationState.longitude!!, fasilitas.latitude, fasilitas.longitude)
+                    Text(formatJarak(d), fontSize = 10.sp, color = TextMuted)
+                }
+            }
+            Icon(Icons.Default.ChevronRight, null, tint = GlassBorder)
+        }
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun NavigasiWebView(url: String, onClose: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(BgDarkest)
-    ) {
+    Box(modifier = Modifier.fillMaxSize().background(BgDarkest)) {
         AndroidView(
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    settings.apply {
-                        javaScriptEnabled   = true
-                        domStorageEnabled   = true
-                        setSupportZoom(true)
-                        builtInZoomControls = true
-                        displayZoomControls = false
-                        @Suppress("DEPRECATION")
-                        mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        allowFileAccess    = true
-                        allowContentAccess = true
-                        cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
-                        userAgentString = "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 " +
-                                "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-                    }
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(
-                            view   : WebView,
-                            request: android.webkit.WebResourceRequest,
-                        ): Boolean = false
-                    }
+            factory = { context ->
+                WebView(context).apply {
+                    webViewClient = WebViewClient()
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
                     loadUrl(url)
                 }
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize()
         )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 28.dp)
+        IconButton(
+            onClick = onClose,
+            modifier = Modifier.padding(16.dp).align(Alignment.TopEnd).background(Color.Black.copy(alpha = 0.5f), CircleShape)
         ) {
-            Button(
-                onClick   = onClose,
-                colors    = ButtonDefaults.buttonColors(
-                    containerColor = BgSurface.copy(alpha = 0.9f),
-                ),
-                shape     = RoundedCornerShape(100.dp),
-                border    = BorderStroke(1.dp, GlassBorder),
-                elevation = ButtonDefaults.buttonElevation(8.dp),
-            ) {
-                Icon(Icons.Default.ArrowBack, null, tint = TextPrimary, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Kembali ke Daftar", color = TextPrimary, fontWeight = FontWeight.SemiBold)
-            }
+            Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
         }
     }
 }

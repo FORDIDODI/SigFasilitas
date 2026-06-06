@@ -1,8 +1,10 @@
 package com.example.sigfasilitas
 
 import android.Manifest
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -11,6 +13,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,28 +35,29 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.sigfasilitas.data.model.Fasilitas
 import com.example.sigfasilitas.ui.screen.UserScreen
 import com.example.sigfasilitas.ui.viewmodel.LocationUiState
 import com.example.sigfasilitas.ui.viewmodel.MainViewModel
 
 // ─────────────────────────────────────────────
-// MODERN COLOR PALETTE
+// MODERN COLOR PALETTE (Light Theme - Web Style)
 // ─────────────────────────────────────────────
-val BgDarkest    = Color(0xFF050B14)
-val BgSurface    = Color(0xFF0E1625)
-val BgElevated   = Color(0xFF1A2438)
-val GlassWhite   = Color(0x1AFFFFFF)
-val GlassStrong  = Color(0x2DFFFFFF)
-val GlassBorder  = Color(0x33FFFFFF)
-val CyanGlow     = Color(0xFF00E5FF)
-val CyanSoft     = Color(0xFF80F0FF)
-val GreenNeon    = Color(0xFF39FF6E)
-val OrangeFire   = Color(0xFFFF6B35)
-val PurpleAccent = Color(0xFFB77CFF)
-val TextPrimary  = Color(0xFFF0F3FA)
-val TextSecondary= Color(0xFF9AA9C1)
-val TextMuted    = Color(0xFF5C6F8C)
+val BgDarkest    = Color(0xFFFEFCF5)
+val BgSurface    = Color(0xFFFFFFFF)
+val BgElevated   = Color(0xFFF7F8FA)
+val GlassWhite   = Color(0xCCFFFFFF)
+val GlassStrong  = Color(0xFFF0F2F5)
+val GlassBorder  = Color(0xFFE2E4E8)
+val CyanGlow     = Color(0xFF2B7A4B)
+val CyanSoft     = Color(0xFF4CAF50)
+val GreenNeon    = Color(0xFF2E7D32)
+val OrangeFire   = Color(0xFFD68C3C)
+val PurpleAccent = Color(0xFFC44536)
+val TextPrimary  = Color(0xFF1E2A2F)
+val TextSecondary= Color(0xFF5B6E6B)
+val TextMuted    = Color(0xFF8B9E9B)
 
 // ─────────────────────────────────────────────
 // MAIN ACTIVITY
@@ -122,17 +126,33 @@ class MainActivity : ComponentActivity() {
 // MODERN THEME
 // ─────────────────────────────────────────────
 @Composable
-fun SigModernTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary     = CyanGlow,
-            secondary   = GreenNeon,
-            tertiary    = OrangeFire,
-            background  = BgDarkest,
-            surface     = BgSurface,
+fun SigModernTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    val colorScheme = if (darkTheme) {
+        darkColorScheme(
+            primary      = CyanGlow,
+            secondary    = GreenNeon,
+            tertiary     = OrangeFire,
+            background   = BgDarkest,
+            surface      = BgSurface,
             onBackground = TextPrimary,
-            onSurface   = TextPrimary,
-        ),
+            onSurface    = TextPrimary,
+            outline      = GlassBorder
+        )
+    } else {
+        lightColorScheme(
+            primary      = CyanGlow,
+            secondary    = GreenNeon,
+            tertiary     = OrangeFire,
+            background   = Color(0xFFFEFCF5),
+            surface      = Color.White,
+            onBackground = Color(0xFF1E2A2F),
+            onSurface    = Color(0xFF1E2A2F),
+            outline      = Color(0xFFE9E4DC)
+        )
+    }
+
+    MaterialTheme(
+        colorScheme = colorScheme,
         typography = Typography(
             headlineLarge = androidx.compose.ui.text.TextStyle(
                 fontSize = 28.sp,
@@ -461,16 +481,29 @@ fun AdminScreenModern(
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     ModernTabItem(
-                        icon = Icons.Default.List,
-                        label = "Daftar",
+                        icon = Icons.Default.Dashboard,
+                        label = "Beranda",
                         selected = selectedTab == 0,
-                        onClick = { selectedTab = 0; viewModel.loadFasilitas() }
+                        onClick = { 
+                            selectedTab = 0
+                            viewModel.fetchStats()
+                        }
                     )
                     ModernTabItem(
-                        icon = Icons.Default.AddCircle,
-                        label = "Tambah",
+                        icon = Icons.Default.List,
+                        label = "Daftar",
                         selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 }
+                        onClick = { 
+                            selectedTab = 1
+                            viewModel.setEditingFasilitas(null)
+                            viewModel.loadFasilitas() 
+                        }
+                    )
+                    ModernTabItem(
+                        icon = if (uiState.editingFasilitas != null) Icons.Default.Edit else Icons.Default.AddCircle,
+                        label = if (uiState.editingFasilitas != null) "Edit" else "Kelola",
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 }
                     )
                 }
             }
@@ -483,8 +516,190 @@ fun AdminScreenModern(
                 .background(BgDarkest)
         ) {
             when (selectedTab) {
-                0 -> ModernFasilitasList(uiState.fasilitasList, uiState.isLoading)
-                1 -> ModernAddFasilitas(viewModel, locationState, onRequestGps)
+                0 -> ModernDashboard(viewModel)
+                1 -> AdminFasilitasList(
+                    list = uiState.fasilitasList, 
+                    isLoading = uiState.isLoading,
+                    searchQuery = uiState.searchQuery,
+                    onSearchChange = { viewModel.onSearchQueryChanged(it) },
+                    onEdit = { fas ->
+                        viewModel.setEditingFasilitas(fas)
+                        selectedTab = 2
+                    },
+                    onDelete = { fas ->
+                        viewModel.deleteFasilitas(fas.id)
+                    }
+                )
+                2 -> ModernAddFasilitas(viewModel, locationState, onRequestGps)
+            }
+        }
+    }
+}
+
+@Composable
+fun ModernDashboard(viewModel: MainViewModel) {
+    val uiState by viewModel.uiState.collectAsState()
+    
+    LaunchedEffect(Unit) {
+        viewModel.fetchStats()
+    }
+
+    if (uiState.isLoading && uiState.statsData == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = CyanGlow)
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+        contentPadding = PaddingValues(bottom = 32.dp)
+    ) {
+        item {
+            Text("Ringkasan Data", style = MaterialTheme.typography.headlineMedium, color = TextPrimary, fontWeight = FontWeight.ExtraBold)
+            Text("Pantau persebaran fasilitas di Kota Medan", fontSize = 14.sp, color = TextSecondary)
+        }
+
+        // STATS CARDS
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                val stats = uiState.statsData
+                val totalPuskesmas = stats?.byJenis?.find { it.jenis == "puskesmas" }?.total ?: 0
+                val totalDamkar = stats?.byJenis?.find { it.jenis == "damkar" }?.total ?: 0
+                val totalTaman = stats?.byJenis?.find { it.jenis == "taman" }?.total ?: 0
+
+                StatCard(Modifier.weight(1f), "🏥", "Puskesmas", totalPuskesmas.toString(), CyanGlow)
+                StatCard(Modifier.weight(1f), "🚒", "Damkar", totalDamkar.toString(), OrangeFire)
+                StatCard(Modifier.weight(1f), "🌳", "Taman", totalTaman.toString(), GreenNeon)
+            }
+        }
+
+        // TOP KECAMATAN
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = BgSurface),
+                shape = RoundedCornerShape(24.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(Modifier.padding(20.dp)) {
+                    Text("Top Kecamatan", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 16.sp)
+                    Spacer(Modifier.height(12.dp))
+                    
+                    uiState.statsData?.topKecamatan?.forEachIndexed { index, item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("${index + 1}", color = CyanGlow, fontWeight = FontWeight.Bold, modifier = Modifier.width(24.dp))
+                            Text(item.kecamatan, color = TextPrimary, modifier = Modifier.weight(1f))
+                            Text("${item.total} Fasilitas", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // CHART SECTION
+        item {
+            uiState.statsData?.let {
+                StatChartCard(it)
+            }
+        }
+    }
+}
+
+@Composable
+fun StatCard(modifier: Modifier, emoji: String, label: String, value: String, color: Color) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = BgSurface),
+        shape = RoundedCornerShape(20.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(color.copy(0.15f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(emoji, fontSize = 20.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(value, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
+            Text(label, fontSize = 10.sp, color = TextSecondary, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+fun AdminFasilitasList(
+    list: List<Fasilitas>, 
+    isLoading: Boolean, 
+    searchQuery: String,
+    onSearchChange: (String) -> Unit,
+    onEdit: (Fasilitas) -> Unit, 
+    onDelete: (Fasilitas) -> Unit
+) {
+    val filteredList = remember(list, searchQuery) {
+        list.filter { it.nama.contains(searchQuery, ignoreCase = true) }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // SEARCH BAR
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchChange,
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            placeholder = { Text("Cari nama fasilitas...", color = TextMuted) },
+            leadingIcon = { Icon(Icons.Default.Search, null, tint = CyanGlow) },
+            shape = RoundedCornerShape(16.dp),
+            singleLine = true,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = CyanGlow,
+                unfocusedBorderColor = GlassBorder,
+                focusedContainerColor = BgSurface,
+                unfocusedContainerColor = BgSurface
+            )
+        )
+
+        if (isLoading) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = CyanGlow, strokeWidth = 3.dp)
+            }
+        } else if (filteredList.isEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(Icons.Default.SearchOff, null, tint = TextMuted, modifier = Modifier.size(64.dp))
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    if (searchQuery.isBlank()) "Belum ada fasilitas" else "Tidak ada hasil pencarian", 
+                    color = TextSecondary,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(bottom = 24.dp)
+            ) {
+                items(filteredList, key = { it.id }) { fasilitas ->
+                    AdminFasilitasCard(
+                        fasilitas = fasilitas,
+                        onEdit = { onEdit(fasilitas) },
+                        onDelete = { onDelete(fasilitas) }
+                    )
+                }
             }
         }
     }
@@ -534,60 +749,112 @@ fun ModernFasilitasList(list: List<Fasilitas>, isLoading: Boolean) {
 }
 
 @Composable
+fun AdminFasilitasCard(fasilitas: Fasilitas, onEdit: () -> Unit, onDelete: () -> Unit) {
+    val accentColor = when (fasilitas.jenis.lowercase()) {
+        "puskesmas" -> CyanGlow
+        "damkar" -> OrangeFire
+        "taman" -> GreenNeon
+        else -> CyanGlow
+    }
+    val emoji = when (fasilitas.jenis.lowercase()) {
+        "puskesmas" -> "🏥"
+        "damkar" -> "🚒"
+        "taman" -> "🌳"
+        else -> "📍"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(BgSurface)
+            .border(1.dp, GlassBorder, RoundedCornerShape(20.dp))
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(60.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(accentColor.copy(0.1f)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (!fasilitas.fotoUrl.isNullOrBlank()) {
+                AsyncImage(model = fasilitas.fotoUrl, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            } else {
+                Text(emoji, fontSize = 26.sp)
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(fasilitas.nama, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(fasilitas.jenis.replaceFirstChar { it.uppercase() }, fontSize = 12.sp, color = accentColor)
+                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Default.Star, null, tint = Color(0xFFFFD700), modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(2.dp))
+                Text(if (fasilitas.avgRating != null) String.format("%.1f", fasilitas.avgRating) else "0.0", fontSize = 12.sp, color = TextSecondary)
+            }
+            Text(fasilitas.alamat ?: "", fontSize = 11.sp, color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Row {
+            IconButton(onClick = onEdit) {
+                Icon(Icons.Default.Edit, "Edit", tint = CyanGlow, modifier = Modifier.size(20.dp))
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Default.Delete, "Hapus", tint = PurpleAccent, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+@Composable
 fun ModernFasilitasCard(fasilitas: Fasilitas) {
-    // Emoji untuk jenis fasilitas tetap dipertahankan
-    val (accentColor, emoji) = when (fasilitas.jenis) {
-        "puskesmas" -> CyanGlow to "🏥"
-        "damkar"    -> OrangeFire to "🚒"
-        "taman"     -> GreenNeon to "🌳"
-        else        -> TextPrimary to "📍"
+    val accentColor = when (fasilitas.jenis.lowercase()) {
+        "puskesmas" -> CyanGlow
+        "damkar" -> OrangeFire
+        "taman" -> GreenNeon
+        else -> CyanGlow
+    }
+    val emoji = when (fasilitas.jenis.lowercase()) {
+        "puskesmas" -> "🏥"
+        "damkar" -> "🚒"
+        "taman" -> "🌳"
+        else -> "📍"
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(GlassWhite)
+            .background(BgSurface)
             .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(52.dp)
-                .background(accentColor.copy(0.2f), RoundedCornerShape(14.dp)),
+                .size(56.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(accentColor.copy(0.1f)),
             contentAlignment = Alignment.Center
         ) {
-            Text(emoji, fontSize = 26.sp)
+            if (!fasilitas.fotoUrl.isNullOrBlank()) {
+                AsyncImage(model = fasilitas.fotoUrl, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            } else {
+                Text(emoji, fontSize = 26.sp)
+            }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                fasilitas.nama,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                fasilitas.jenis.replaceFirstChar { it.uppercase() },
-                fontSize = 12.sp,
-                color = accentColor
-            )
-            if (!fasilitas.alamat.isNullOrBlank()) {
-                Text(
-                    fasilitas.alamat,
-                    fontSize = 11.sp,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            Text(fasilitas.nama, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(fasilitas.jenis.replaceFirstChar { it.uppercase() }, fontSize = 12.sp, color = accentColor)
+                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Default.Star, null, tint = Color(0xFFFFD700), modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(2.dp))
+                Text(if (fasilitas.avgRating != null) String.format("%.1f", fasilitas.avgRating) else "0.0", fontSize = 12.sp, color = TextSecondary)
             }
-            Text(
-                "${String.format("%.5f", fasilitas.latitude)}, ${String.format("%.5f", fasilitas.longitude)}",
-                fontSize = 10.sp,
-                color = TextMuted
-            )
+            Text(fasilitas.alamat ?: "", fontSize = 11.sp, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -599,11 +866,26 @@ fun ModernFasilitasCard(fasilitas: Fasilitas) {
 @Composable
 fun ModernAddFasilitas(viewModel: MainViewModel, locationState: LocationUiState, onRequestGps: () -> Unit) {
     val uiState by viewModel.uiState.collectAsState()
-    var nama by remember { mutableStateOf("") }
-    var alamat by remember { mutableStateOf("") }
-    var jenis by remember { mutableStateOf("puskesmas") }
+    val editingFasilitas = uiState.editingFasilitas
+
+    var nama by remember(editingFasilitas) { mutableStateOf(editingFasilitas?.nama ?: "") }
+    var alamat by remember(editingFasilitas) { mutableStateOf(editingFasilitas?.alamat ?: "") }
+    var jenis by remember(editingFasilitas) { mutableStateOf(editingFasilitas?.jenis ?: "puskesmas") }
+    var selectedKecamatanId by remember(editingFasilitas) { mutableIntStateOf(editingFasilitas?.kecamatanId ?: -1) }
+    
     var showDropdown by remember { mutableStateOf(false) }
+    var showKecamatanDropdown by remember { mutableStateOf(false) }
+    var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
+    
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? -> selectedImageUri = uri }
+
     val jenisList = listOf("puskesmas" to "🏥 Puskesmas", "damkar" to "🚒 Pemadam Kebakaran", "taman" to "🌳 Taman")
+    
+    LaunchedEffect(Unit) {
+        if (uiState.kecamatanList.isEmpty()) viewModel.loadKecamatan()
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -611,8 +893,15 @@ fun ModernAddFasilitas(viewModel: MainViewModel, locationState: LocationUiState,
         contentPadding = PaddingValues(bottom = 32.dp)
     ) {
         item {
-            Text("Tambah Fasilitas", style = MaterialTheme.typography.headlineLarge, color = TextPrimary)
-            Text("Isi data dan tentukan lokasi GPS", fontSize = 13.sp, color = TextSecondary)
+            Text(
+                if (editingFasilitas != null) "Edit Fasilitas" else "Tambah Fasilitas", 
+                style = MaterialTheme.typography.headlineLarge, 
+                color = TextPrimary
+            )
+            Text(
+                if (editingFasilitas != null) "Perbarui data fasilitas ini" else "Isi data dan tentukan lokasi GPS", 
+                fontSize = 13.sp, color = TextSecondary
+            )
         }
         item {
             ModernTextField(
@@ -631,7 +920,7 @@ fun ModernAddFasilitas(viewModel: MainViewModel, locationState: LocationUiState,
                     onExpandedChange = { showDropdown = it }
                 ) {
                     OutlinedTextField(
-                        value = jenisList.first { it.first == jenis }.second,
+                        value = jenisList.find { it.first == jenis }?.second ?: "Pilih Jenis",
                         onValueChange = {},
                         readOnly = true,
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(showDropdown) },
@@ -660,6 +949,46 @@ fun ModernAddFasilitas(viewModel: MainViewModel, locationState: LocationUiState,
             }
         }
         item {
+            Column {
+                Text("Kecamatan", fontSize = 12.sp, color = TextSecondary, modifier = Modifier.padding(bottom = 6.dp))
+                ExposedDropdownMenuBox(
+                    expanded = showKecamatanDropdown,
+                    onExpandedChange = { showKecamatanDropdown = it }
+                ) {
+                    val selectedKec = uiState.kecamatanList.find { it.id == selectedKecamatanId }
+                    OutlinedTextField(
+                        value = selectedKec?.nama ?: "Pilih Kecamatan",
+                        onValueChange = {},
+                        readOnly = true,
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(showKecamatanDropdown) },
+                        modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CyanGlow,
+                            unfocusedBorderColor = GlassBorder,
+                            focusedContainerColor = GlassStrong,
+                            unfocusedContainerColor = GlassWhite
+                        )
+                    )
+                    ExposedDropdownMenu(
+                        expanded = showKecamatanDropdown,
+                        onDismissRequest = { showKecamatanDropdown = false },
+                        modifier = Modifier.background(BgElevated)
+                    ) {
+                        uiState.kecamatanList.forEach { kec ->
+                            DropdownMenuItem(
+                                text = { Text(kec.nama, color = TextPrimary) },
+                                onClick = { 
+                                    selectedKecamatanId = kec.id
+                                    showKecamatanDropdown = false 
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item {
             ModernTextField(
                 value = alamat,
                 onValueChange = { alamat = it },
@@ -670,14 +999,86 @@ fun ModernAddFasilitas(viewModel: MainViewModel, locationState: LocationUiState,
             )
         }
         item {
+            // Jika sedang edit, biarkan pakai koordinat lama jika GPS card belum ditekan
             ModernGpsCard(locationState, onRequestGps)
+            if (editingFasilitas != null && locationState.latitude == null) {
+                Text(
+                    "Koordinat lama: ${editingFasilitas.latitude}, ${editingFasilitas.longitude}", 
+                    fontSize = 10.sp, color = TextMuted, modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+        }
+        item {
+            Column {
+                Text("Foto Fasilitas", fontSize = 12.sp, color = TextSecondary, modifier = Modifier.padding(bottom = 6.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(GlassWhite)
+                        .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
+                        .clickable { imagePicker.launch("image/*") },
+                    contentAlignment = Alignment.Center
+                ) {
+                    val displayImage = selectedImageUri ?: editingFasilitas?.fotoUrl
+                    if (displayImage != null) {
+                        AsyncImage(
+                            model = displayImage,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                        )
+                        // Overlay untuk ganti foto
+                        Box(
+                            Modifier.fillMaxSize().background(Color.Black.copy(0.3f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Edit, null, tint = Color.White)
+                        }
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Default.AddPhotoAlternate, null, tint = CyanGlow, modifier = Modifier.size(40.dp))
+                            Spacer(Modifier.height(8.dp))
+                            Text("Klik untuk pilih foto", color = TextSecondary, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
         }
         item {
             Button(
                 onClick = {
-                    viewModel.createFasilitas(nama, jenis, alamat) { nama = ""; alamat = "" }
+                    val latToUse = locationState.latitude ?: editingFasilitas?.latitude ?: 0.0
+                    val lngToUse = locationState.longitude ?: editingFasilitas?.longitude ?: 0.0
+
+                    if (selectedImageUri != null) {
+                        viewModel.uploadImageToSupabase(selectedImageUri!!) { url ->
+                            if (url != null) {
+                                if (editingFasilitas != null) {
+                                    viewModel.updateFasilitas(editingFasilitas.id, nama, jenis, alamat, selectedKecamatanId, latToUse, lngToUse, url) {
+                                        viewModel.setEditingFasilitas(null)
+                                    }
+                                } else {
+                                    viewModel.createFasilitas(nama, jenis, alamat, selectedKecamatanId, url) { 
+                                        nama = ""; alamat = ""; selectedKecamatanId = -1; selectedImageUri = null
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        if (editingFasilitas != null) {
+                            viewModel.updateFasilitas(editingFasilitas.id, nama, jenis, alamat, selectedKecamatanId, latToUse, lngToUse, editingFasilitas.fotoUrl) {
+                                viewModel.setEditingFasilitas(null)
+                            }
+                        } else {
+                            viewModel.createFasilitas(nama, jenis, alamat, selectedKecamatanId) { 
+                                nama = ""; alamat = ""; selectedKecamatanId = -1 
+                            }
+                        }
+                    }
                 },
-                enabled = nama.isNotBlank() && locationState.latitude != null && !uiState.isLoading,
+                enabled = nama.isNotBlank() && selectedKecamatanId != -1 && (locationState.latitude != null || editingFasilitas != null) && !uiState.isLoading,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = CyanGlow),
                 shape = RoundedCornerShape(16.dp)
@@ -685,9 +1086,17 @@ fun ModernAddFasilitas(viewModel: MainViewModel, locationState: LocationUiState,
                 if (uiState.isLoading) {
                     CircularProgressIndicator(Modifier.size(22.dp), color = BgDarkest, strokeWidth = 2.dp)
                 } else {
-                    Icon(Icons.Default.Add, null, tint = BgDarkest)
+                    Icon(if (editingFasilitas != null) Icons.Default.Save else Icons.Default.Add, null, tint = BgDarkest)
                     Spacer(Modifier.width(8.dp))
-                    Text("Simpan Fasilitas", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = BgDarkest)
+                    Text(if (editingFasilitas != null) "Perbarui Fasilitas" else "Simpan Fasilitas", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = BgDarkest)
+                }
+            }
+            if (editingFasilitas != null) {
+                TextButton(
+                    onClick = { viewModel.setEditingFasilitas(null) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                ) {
+                    Text("Batal Edit", color = OrangeFire)
                 }
             }
         }
@@ -743,6 +1152,56 @@ fun ModernGpsCard(locationState: LocationUiState, onRequestGps: () -> Unit) {
                 Icon(Icons.Default.MyLocation, null, tint = CyanGlow, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Ambil", color = CyanGlow, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+fun StatChartCard(stats: com.example.sigfasilitas.data.model.StatsData) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = BgSurface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(Modifier.padding(20.dp)) {
+            Text("Distribusi Fasilitas", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
+            Text("Perbandingan jumlah per kategori", fontSize = 12.sp, color = TextSecondary)
+            Spacer(Modifier.height(24.dp))
+            
+            val data = stats.byJenis.map { it.total.toFloat() }
+            val labels = stats.byJenis.map { it.jenis.replaceFirstChar { c -> c.uppercase() } }
+            val colors = stats.byJenis.map { 
+                when(it.jenis.lowercase()) {
+                    "puskesmas" -> CyanGlow
+                    "damkar" -> OrangeFire
+                    "taman" -> GreenNeon
+                    else -> Color.Gray
+                }
+            }
+            
+            val max = (data.maxOrNull() ?: 10f).coerceAtLeast(1f)
+            
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                data.forEachIndexed { index, value ->
+                    Column {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(labels[index], fontSize = 12.sp, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                            Text("${value.toInt()}", fontSize = 12.sp, color = colors[index], fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(GlassBorder)) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(value / max)
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .background(colors[index])
+                            )
+                        }
+                    }
+                }
             }
         }
     }

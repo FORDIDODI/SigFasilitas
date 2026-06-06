@@ -65,6 +65,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+    implementation("com.airbnb.android:lottie-compose:6.4.0")
 
     // ─── Tambahan SIG project ───
     implementation("androidx.compose.material:material-icons-extended:1.7.5")
@@ -80,6 +81,13 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
+
+    // ─── Supabase & Image Loading ───
+    implementation(platform("io.github.jan-tennert.supabase:bom:3.1.0"))
+    implementation("io.github.jan-tennert.supabase:postgrest-kt")
+    implementation("io.github.jan-tennert.supabase:storage-kt")
+    implementation("io.ktor:ktor-client-android:3.0.1")
+    implementation("io.coil-kt:coil-compose:2.7.0")
 
     // ─── Testing bawaan ───
     testImplementation(libs.junit)
